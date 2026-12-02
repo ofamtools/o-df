@@ -717,10 +717,7 @@ func (c *cli) clean(args []string, all bool) error {
 	if err != nil {
 		return err
 	}
-	if !cu.Rebuildable {
-		return notRebuildable(cu)
-	}
-	if err := c.confirm(namedPrompt(clearConfirm, names[0], cu), p.has["yes"]); err != nil {
+	if err := c.confirm(clearConfirmPrompt(names[0], cu), p.has["yes"]); err != nil {
 		return err
 	}
 	res, err := Clear(ctx, c.a.Env, cu)

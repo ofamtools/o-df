@@ -108,7 +108,7 @@ func commandSpecsWire() []oden.ExtCommand {
 	}
 	clean := oden.ExtCommand{
 		ID:          "df.culprit.clean",
-		Description: "Free disk space for a rebuildable culprit via o-df clean --yes",
+		Description: "Free disk space for a culprit via o-df clean --yes (asks confirmation first)",
 		Params:      []oden.ExtField{name, boolp("all", "every present rebuildable culprit"), boolp("yes", "do not ask")},
 		Kinds:       []string{CulpritKind},
 		Tags:        []string{"o-df", "editing", "destructive"},
@@ -118,11 +118,6 @@ func commandSpecsWire() []oden.ExtCommand {
 			Argv:         []string{"{{binary}}", "clean", "{{name|title|id}}", "--yes"},
 			Title:        "o-df clean {{name|title|id}}",
 			RefreshKinds: []string{CulpritKind},
-		},
-		Guard: &oden.ExtCommandGuard{
-			When:          "fields.rebuildable == true",
-			RefuseMessage: "Cannot clean {{name|title|id}}: culprit is not rebuildable",
-			HideWhenFalse: false,
 		},
 		Confirm: &oden.ExtCommandConfirm{
 			Title:   "Clean {{name|title|id}}",

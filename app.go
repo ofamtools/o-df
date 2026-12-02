@@ -63,16 +63,21 @@ func sizeOf(r Report) SizeResult {
 	return SizeResult{Name: r.Name, Bytes: r.Bytes, Human: Human(r.Bytes), Files: r.Files, LastUsed: r.LastUsed}
 }
 
-func notRebuildable(cu Culprit) error {
-	return fmt.Errorf("%s is not rebuildable; o-df clears only rebuildable culprits (relocate moves it instead)", cu.Name)
-}
-
 // --- confirm wording -------------------------------------------------------------
 
 const (
-	clearConfirm    = "Clear {{label}}? Its tool rebuilds it on demand."
-	relocateConfirm = "Relocate {{label}} (copy, verify, delete)?"
+	clearConfirm               = "Clear {{label}}? Its tool rebuilds it on demand."
+	clearNotRebuildableConfirm = "Clear {{label}}? WARNING: not rebuildable — deleted files will not be recreated."
+	relocateConfirm            = "Relocate {{label}} (copy, verify, delete)?"
 )
+
+func clearConfirmPrompt(word string, cu Culprit) string {
+	tmpl := clearConfirm
+	if !cu.Rebuildable {
+		tmpl = clearNotRebuildableConfirm
+	}
+	return namedPrompt(tmpl, word, cu)
+}
 
 // namedPrompt fills a confirm with the culprit's full name and, when the
 // word was an abbreviation (a prefix, an alias), says which word it was.
@@ -97,11 +102,10 @@ type ClearPlan struct {
 }
 
 // planClear sizes the culprits a clear of names (or of all) acts on.
-// Every name must resolve to one rebuildable culprit (an ambiguous or
-// unknown name fails the whole plan); all takes every present
-// rebuildable one and never one that is not rebuildable. known, when
-// set, are reports already read (the page's rows): a culprit missing
-// from them is absent.
+// Explicit names may include non-rebuildable culprits (the confirmation prompt
+// warns before deleting); all takes every present rebuildable one and never
+// one that is not rebuildable. known, when set, are reports already read (the
+// page's rows): a culprit missing from them is absent.
 func (a *App) planClear(ctx context.Context, names []string, all bool, known []Report) (ClearPlan, error) {
 	var cs []Culprit
 	if all {
@@ -111,12 +115,7 @@ func (a *App) planClear(ctx context.Context, names []string, all bool, known []R
 		if err != nil {
 			return ClearPlan{}, err
 		}
-		for _, cu := range resolved {
-			if !cu.Rebuildable {
-				return ClearPlan{}, notRebuildable(cu)
-			}
-			cs = append(cs, cu)
-		}
+		cs = append(cs, resolved...)
 	}
 	var reps []Report
 	if known != nil {
@@ -137,7 +136,7 @@ func (a *App) planClear(ctx context.Context, names []string, all bool, known []R
 			if !all {
 				plan.Skipped = append(plan.Skipped, r.Name+": none of its paths is present")
 			}
-		case !r.Rebuildable:
+		case all && !r.Rebuildable:
 			plan.Excluded = append(plan.Excluded, r)
 		default:
 			plan.Clear = append(plan.Clear, r)
@@ -150,9 +149,21 @@ func (a *App) planClear(ctx context.Context, names []string, all bool, known []R
 // Prompt is the one question clearing several culprits asks.
 func (p ClearPlan) Prompt() string {
 	var b strings.Builder
-	if len(p.Clear) == 1 {
+	hasNonRebuildable := false
+	for _, r := range p.Clear {
+		if !r.Rebuildable {
+			hasNonRebuildable = true
+			break
+		}
+	}
+	switch {
+	case len(p.Clear) == 1 && hasNonRebuildable:
+		fmt.Fprintf(&b, "Clear 1 culprit, %s? WARNING: not rebuildable — deleted files will not be recreated.\n", Human(p.Total))
+	case len(p.Clear) == 1:
 		fmt.Fprintf(&b, "Clear 1 culprit, %s? Its tool rebuilds it on demand.\n", Human(p.Total))
-	} else {
+	case hasNonRebuildable:
+		fmt.Fprintf(&b, "Clear %s, %s in all? WARNING: includes non-rebuildable culprit(s); deleted files will not be recreated.\n", culprits(len(p.Clear)), Human(p.Total))
+	default:
 		fmt.Fprintf(&b, "Clear %s, %s in all? Their tools rebuild them on demand.\n", culprits(len(p.Clear)), Human(p.Total))
 	}
 	width := 0
@@ -160,7 +171,11 @@ func (p ClearPlan) Prompt() string {
 		width = max(width, len(r.Name))
 	}
 	for _, r := range p.Clear {
-		fmt.Fprintf(&b, "  %-*s  %6s\n", width, r.Name, Human(r.Bytes))
+		suffix := ""
+		if !r.Rebuildable {
+			suffix = "  (not rebuildable)"
+		}
+		fmt.Fprintf(&b, "  %-*s  %6s%s\n", width, r.Name, Human(r.Bytes), suffix)
 	}
 	for _, s := range p.Skipped {
 		fmt.Fprintf(&b, "  skipped %s\n", s)
@@ -171,8 +186,8 @@ func (p ClearPlan) Prompt() string {
 			ex = append(ex, r.Name+" "+Human(r.Bytes))
 		}
 		fmt.Fprintf(&b, "Not rebuildable, never included: %s.", strings.Join(ex, ", "))
-	} else {
-		b.WriteString("Culprits that are not rebuildable (downloads, movies) are never included.")
+	} else if !hasNonRebuildable {
+		b.WriteString("Culprits that are not rebuildable (downloads, movies) are never included in --all.")
 	}
 	return b.String()
 }
@@ -308,7 +323,7 @@ func describe(env Env, r Report, now time.Time) string {
 	if !r.LastUsed.IsZero() {
 		line("last used", r.LastUsed.Format("2006-01-02 15:04")+" ("+Ago(now, r.LastUsed)+" ago)")
 	}
-	rb := "no: clean refuses; relocate moves it"
+	rb := "no: clean asks confirmation with warning; relocate moves it"
 	if r.Rebuildable {
 		rb = "yes"
 	}

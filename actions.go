@@ -59,12 +59,9 @@ type ClearResult struct {
 	Skipped []string `json:"skipped,omitempty"`
 }
 
-// Clear empties a rebuildable culprit: its clear commands, else the
-// contents of each present path.
+// Clear empties a culprit: its clear commands, else the contents of each
+// present path.
 func Clear(ctx context.Context, env Env, c Culprit) (ClearResult, error) {
-	if !c.Rebuildable {
-		return ClearResult{}, fmt.Errorf("%s is not rebuildable; o-df clears only rebuildable culprits (relocate moves it instead)", c.Name)
-	}
 	before := Probe(ctx, env, c)
 	res := ClearResult{Name: c.Name, Before: before.Bytes}
 	paths := presentPaths(before)

@@ -242,13 +242,27 @@ func TestClearEmptiesRebuildablePathsOnly(t *testing.T) {
 	}
 }
 
-func TestClearRefusesNotRebuildable(t *testing.T) {
+func TestClearNotRebuildableConfirmsAndClears(t *testing.T) {
 	env := fixture(t)
-	if out, err := run(t, env, "culprit", "clear", "downloads", "--yes"); err == nil {
-		t.Fatalf("cleared downloads: %s", out)
+	var out, errb bytes.Buffer
+	if err := Main([]string{"culprit", "clear", "downloads"}, env, strings.NewReader("n\n"), &out, &errb); err == nil {
+		t.Fatalf("declined clearing downloads, yet succeeded: %s", out.String())
+	}
+	if !strings.Contains(errb.String(), "not rebuildable") {
+		t.Fatalf("expected non-rebuildable warning in confirm prompt, got: %q", errb.String())
 	}
 	if _, err := os.Stat(filepath.Join(env.Home, "Downloads/big.zip")); err != nil {
-		t.Fatal(err)
+		t.Fatalf("downloads touched after answering no: %v", err)
+	}
+	resOut, err := run(t, env, "culprit", "clear", "downloads", "--yes")
+	if err != nil {
+		t.Fatalf("culprit clear downloads --yes failed: %v (%s)", err, resOut)
+	}
+	if !strings.Contains(resOut, `"freed"`) {
+		t.Errorf("no freed in %s", resOut)
+	}
+	if _, err := os.Stat(filepath.Join(env.Home, "Downloads/big.zip")); err == nil {
+		t.Fatal("Downloads/big.zip survived confirmed clear")
 	}
 }
 
@@ -817,14 +831,26 @@ func TestFreeAndDeleteReachClear(t *testing.T) {
 			t.Fatalf("culprit %s is not clear: %v %s", verb, err, out)
 		}
 	}
-	// A culprit that is not rebuildable among the names refuses them all.
+	// A non-rebuildable culprit among explicit names asks confirmation with a warning, then clears when confirmed.
 	env = fixture(t)
-	if out, err := run(t, env, "free", "npm-cache", "downloads", "--yes"); err == nil || !strings.Contains(err.Error(), "not rebuildable") {
-		t.Fatalf("free with downloads: %v %s", err, out)
+	var multiOut, multiErr bytes.Buffer
+	if err := Main([]string{"free", "npm-cache", "downloads"}, env, strings.NewReader("n\n"), &multiOut, &multiErr); err == nil {
+		t.Fatalf("declined free with downloads succeeded: %s", multiOut.String())
+	}
+	if !strings.Contains(multiErr.String(), "not rebuildable") {
+		t.Fatalf("expected non-rebuildable warning in multi-culprit prompt, got: %q", multiErr.String())
 	}
 	for _, p := range []string{".npm/_cacache/a", "Downloads/big.zip"} {
 		if _, err := os.Stat(filepath.Join(env.Home, p)); err != nil {
-			t.Errorf("%s was touched: %v", p, err)
+			t.Errorf("%s was touched after answering no: %v", p, err)
+		}
+	}
+	if out, err := run(t, env, "free", "npm-cache", "downloads", "--yes"); err != nil {
+		t.Fatalf("free with downloads --yes failed: %v %s", err, out)
+	}
+	for _, p := range []string{".npm/_cacache/a", "Downloads/big.zip"} {
+		if _, err := os.Stat(filepath.Join(env.Home, p)); err == nil {
+			t.Errorf("%s survived confirmed free", p)
 		}
 	}
 	if _, err := run(t, env, "free", "npm-cache", "--all", "--yes"); err == nil {
@@ -1338,7 +1364,7 @@ func TestCatalogSizeSchemaSizedQueryAndNonInteractiveClean(t *testing.T) {
 	if cleanSpec == nil {
 		t.Fatalf("catalog commands lack df.culprit.clean: %+v", m.Commands)
 	}
-	if cleanSpec.Description != "Free disk space for a rebuildable culprit via o-df clean --yes" {
+	if cleanSpec.Description != "Free disk space for a culprit via o-df clean --yes (asks confirmation first)" {
 		t.Fatalf("df.culprit.clean description = %q", cleanSpec.Description)
 	}
 	if !slices.Equal(cleanSpec.Kinds, []string{CulpritKind}) {
@@ -1357,11 +1383,8 @@ func TestCatalogSizeSchemaSizedQueryAndNonInteractiveClean(t *testing.T) {
 		!slices.Equal(cleanSpec.Exec.RefreshKinds, []string{CulpritKind}) {
 		t.Fatalf("df.culprit.clean exec = %+v", cleanSpec.Exec)
 	}
-	if cleanSpec.Guard == nil ||
-		cleanSpec.Guard.When != "fields.rebuildable == true" ||
-		cleanSpec.Guard.RefuseMessage != "Cannot clean {{name|title|id}}: culprit is not rebuildable" ||
-		cleanSpec.Guard.HideWhenFalse {
-		t.Fatalf("df.culprit.clean guard = %+v", cleanSpec.Guard)
+	if cleanSpec.Guard != nil {
+		t.Fatalf("df.culprit.clean should confirm instead of blocking with a guard: %+v", cleanSpec.Guard)
 	}
 	wantConfirm := oden.ExtCommandConfirm{
 		Title:   "Clean {{name|title|id}}",
@@ -1499,14 +1522,28 @@ func TestCatalogSizeSchemaSizedQueryAndNonInteractiveClean(t *testing.T) {
 		t.Fatal("pnpm-store was not emptied")
 	}
 
-	// Non-rebuildable culprit is refused even with --yes.
+	// Non-rebuildable culprit requires confirmation (cancels on EOF without --yes), and clears when confirmed with --yes.
 	out.Reset()
 	errb.Reset()
-	if err := Main([]string{"clean", "downloads", "--yes"}, env, strings.NewReader(""), &out, &errb); err == nil {
-		t.Fatalf("clean downloads --yes should fail: %s", out.String())
+	if err := Main([]string{"clean", "downloads"}, env, strings.NewReader(""), &out, &errb); err == nil {
+		t.Fatalf("clean downloads without --yes on EOF should cancel: %s", out.String())
+	}
+	if !strings.Contains(errb.String(), "not rebuildable") {
+		t.Fatalf("expected non-rebuildable warning in prompt, got: %q", errb.String())
 	}
 	if _, err := os.Stat(filepath.Join(env.Home, "Downloads/big.zip")); err != nil {
-		t.Fatalf("downloads was touched: %v", err)
+		t.Fatalf("downloads was touched after cancel: %v", err)
+	}
+	out.Reset()
+	errb.Reset()
+	if err := Main([]string{"clean", "downloads", "--yes"}, env, strings.NewReader(""), &out, &errb); err != nil {
+		t.Fatalf("clean downloads --yes failed: %v %s %s", err, out.String(), errb.String())
+	}
+	if err := json.Unmarshal(out.Bytes(), &cr); err != nil || cr.Name != "downloads" || cr.Freed == 0 {
+		t.Fatalf("clean downloads --yes result: err=%v res=%+v raw=%s", err, cr, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(env.Home, "Downloads/big.zip")); err == nil {
+		t.Fatal("downloads was not emptied after confirmed --yes")
 	}
 
 	// Without --yes and empty stdin (non-interactive), clean cancels without deleting.
