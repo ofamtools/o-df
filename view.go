@@ -300,7 +300,7 @@ func (u *UI) activeBindings(mode string, chain []core.ContextFrame) []keyHelp {
 	var out []keyHelp
 	seen := map[string]bool{}
 	for _, bd := range u.Bindings {
-		if bd.Hidden || bd.Unbind || (bd.Mode != mode && bd.Mode != "") || bd.Command == "" && bd.Layer == nil {
+		if bd.Unbind || (bd.Mode != mode && bd.Mode != "") || bd.Command == "" && bd.Layer == nil {
 			continue
 		}
 		keys, label := bd.Keys, strings.Join(bd.Keys, " ")
