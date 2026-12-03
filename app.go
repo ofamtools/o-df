@@ -16,9 +16,6 @@ import (
 // domain (probe, clear, trim, relocate); the confirm wording lives here so
 // the command line and the page ask the same question.
 
-// Version is the catalog's version.
-const Version = "0.2.0"
-
 // App is o-df's state.
 type App struct {
 	Env Env
