@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -45,9 +46,29 @@ func TestRunLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := payload.Fields
-	if payload.Kind != "run" || f["command"] != "o-df clean npm-cache --yes" || f["runStatus"] != "done" || f["exitCode"] != 0.0 ||
+	// The run keeps the argv without --yes, so mtm's rerun asks first; the
+	// output says what actually ran.
+	if payload.Kind != "run" || f["command"] != "o-df clean npm-cache" || f["runStatus"] != "done" || f["exitCode"] != 0.0 ||
+		!strings.HasPrefix(f["output"].(string), "ran: o-df clean npm-cache --yes\n") ||
 		!strings.Contains(f["output"].(string), `"name": "npm-cache"`) || f["startedAt"] == nil || f["cwd"] == nil {
 		t.Fatalf("run fields = %v", f)
+	}
+	if args, _ := f["args"].([]any); len(args) != 3 || slices.Contains(args, any("--yes")) {
+		t.Fatalf("run args = %v", f["args"])
+	}
+	for _, tc := range []struct{ in, want []string }{
+		{[]string{"o-df", "trim", "x", "--apply", "-y"}, []string{"o-df", "trim", "x"}},
+		{[]string{"o-df", "culprit", "clear-all", "--yes=true"}, []string{"o-df", "culprit", "clear-all"}},
+		{[]string{"o-df", "show", "--", "--yes"}, []string{"o-df", "show", "--", "--yes"}},
+	} {
+		if got, _ := rerunArgs(tc.in); !slices.Equal(got, tc.want) {
+			t.Errorf("rerunArgs(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	// That argv run with no terminal (as mtm's runner starts it) cancels.
+	var none bytes.Buffer
+	if err := Main([]string{"clean", "downloads"}, env, strings.NewReader(""), &none, &none); err == nil || !strings.Contains(none.String()+err.Error(), "cancelled") {
+		t.Fatalf("clean with no answer: err=%v out=%s", err, none.String())
 	}
 	if want := []string{"mtm", "run", "relate", "r1", "subject", "df.culprit:npm-cache"}; !slices.Equal(log.calls[1], want) {
 		t.Fatalf("relate = %q, want %q", log.calls[1], want)

@@ -67,11 +67,15 @@ func (e RunEntry) fields() map[string]any {
 	if code != 0 {
 		status = "failed"
 	}
-	command := shellJoin(e.Args)
+	args, stripped := rerunArgs(e.Args)
+	if stripped {
+		output = "ran: " + shellJoin(e.Args) + "\n" + output
+	}
+	command := shellJoin(args)
 	f := map[string]any{
 		"title":      command,
 		"command":    command,
-		"args":       e.Args,
+		"args":       args,
 		"runStatus":  status,
 		"exitCode":   code,
 		"output":     output,
@@ -89,6 +93,31 @@ func (e RunEntry) fields() map[string]any {
 		f["path"] = e.Path
 	}
 	return f
+}
+
+// confirmBypass are the flags that skip o-df's own confirm (--yes, -y) or
+// turn trim's dry run into the change (--apply).
+var confirmBypass = []string{"y", "yes", "apply"}
+
+// rerunArgs is argv without its confirm-bypass flags: the argv a run keeps,
+// so running it again (mtm's r) asks first, or, with no terminal to ask
+// on, cancels and changes nothing. stripped says a flag was dropped; the
+// run's output then starts with the argv that ran.
+func rerunArgs(argv []string) (out []string, stripped bool) {
+	for i, a := range argv {
+		if a == "--" {
+			return append(out, argv[i:]...), stripped
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
+			if slices.Contains(confirmBypass, name) {
+				stripped = true
+				continue
+			}
+		}
+		out = append(out, a)
+	}
+	return out, stripped
 }
 
 // logRun writes e to the run log. With no sink (run_log [] or no Env.Log)
