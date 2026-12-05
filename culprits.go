@@ -115,7 +115,11 @@ type Config struct {
 	// user's file names their roots.
 	ProjectRoots []string `json:"project_roots,omitempty"`
 	// External lets every row (and top) read paths on other volumes.
-	External bool      `json:"external,omitempty"`
+	External bool `json:"external,omitempty"`
+	// RunLog is the program o-df writes each run to (runlog.go): its
+	// mcp call and run relate commands. The defaults name mtm; [] turns
+	// the log off.
+	RunLog   []string  `json:"run_log,omitempty"`
 	Culprits []Culprit `json:"culprits"`
 }
 
@@ -152,6 +156,13 @@ type Env struct {
 	// Now is the clock for min_age; nil is time.Now.
 	Now   func() time.Time
 	Query func(ctx context.Context, argv []string) ([]byte, error)
+	// Log runs one run-log command (the culprits file's run_log program,
+	// runlog.go) and returns its stdout. DefaultEnv sets ExecOutput; with
+	// none set (every test), no run is logged.
+	Log func(ctx context.Context, argv []string) ([]byte, error)
+	// RunID is the run record of a command mtm started ($MTM_RUN_ID):
+	// o-df adds to it instead of writing a second run.
+	RunID string
 }
 
 // ProjectRootPlaceholder in a culprit path stands for each project root.
@@ -169,7 +180,7 @@ func DefaultEnv() Env {
 		}
 		file = filepath.Join(dir, "o-df", "culprits.json")
 	}
-	return Env{Home: home, UserFile: file, Run: ExecCommand, Remove: os.RemoveAll, Query: ExecOutput, Tmp: defaultTmp(), TTY: stdoutIsTerminal()}
+	return Env{Home: home, UserFile: file, Run: ExecCommand, Remove: os.RemoveAll, Query: ExecOutput, Log: ExecOutput, RunID: os.Getenv(EnvRunID), Tmp: defaultTmp(), TTY: stdoutIsTerminal()}
 }
 
 // Load merges the embedded defaults with the user's file (absent is fine)
@@ -221,6 +232,9 @@ func merge(base, user Config, source string) Config {
 		base.ProjectRoots = user.ProjectRoots
 	}
 	base.External = base.External || user.External
+	if user.RunLog != nil {
+		base.RunLog = user.RunLog
+	}
 	for _, c := range user.Culprits {
 		c.Source = source
 		if i := slices.IndexFunc(base.Culprits, func(b Culprit) bool { return b.Name == c.Name }); i >= 0 {

@@ -17,7 +17,7 @@ const maxProductionFileLines = 1000
 // legacyLineCeilings freezes existing production files above maxProductionFileLines
 // at their exact current line counts so they cannot grow and no new god-files enter.
 var legacyLineCeilings = map[string]int{
-	"page.go": 1260,
+	"page.go": 1234,
 }
 
 func walkGoFiles(t *testing.T, fn func(relPath, base string)) {

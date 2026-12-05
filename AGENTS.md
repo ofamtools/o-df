@@ -18,6 +18,8 @@ Plans and todos are kept outside this repository; do not add a TODO.md or docs/p
 | `App`, the runtime, the culprit verbs, key rows, rows and cells | `app.go` |
 | Hidden default key rows as data (the run-3 key picker's), loaded after every verb is registered | `bindings.go`, `bindings.json` |
 | The page | `view.go` |
+| The page's command specs (palette and help words) | `commands.go` |
+| The run log: each verb as one run record in mtm (`run_log`, `MTM_RUN_ID`, subjects) | `runlog.go`, the `logged` wrapper in `cli.go`, `logPage` calls in `page.go` |
 | `tui`, `--smoke` | `tui.go` |
 | `main`, oden dispatch (`tui` is the one command; `scan`, `top` and `free` are the verbs `culprit.scan`, `culprit.top` and `culprit.clear`'s alias) | `main.go`, `scan.go` |
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -322,70 +323,6 @@ func (u *UI) theme(p *Page) ui.Theme {
 }
 
 // --- commands and bindings ----------------------------------------------------------
-
-// commandSpecs are the page's commands. Those tagged "user" are listed in
-// the palette; the others are plumbing for inputs, modals and effects.
-func commandSpecs() []core.CommandSpec {
-	user := func(id, desc string) core.CommandSpec {
-		return core.CommandSpec{ID: id, Description: desc, Tags: []string{"user"}}
-	}
-	internal := func(id, desc string) core.CommandSpec { return core.CommandSpec{ID: id, Description: desc} }
-	specs := []core.CommandSpec{
-		user("filter.open", "Filter the culprits (every column)"),
-		user("filter.clear", "Clear the filter"),
-		user("filter.mode.cycle", "Cycle the filter match mode: substring, fuzzy, regex"),
-		user("sort.cycle", "Sort by the next field: size, name, used, category, advice"),
-		user("sort.reverse", "Reverse the sort order"),
-		user("group.cycle", "Group by the next field: none, category, advice, rebuild"),
-		user("group.collapse", "Collapse or expand the focused group"),
-		user("mark.toggle", "Mark or unmark the focused culprit"),
-		user("mark.clear", "Unmark every culprit"),
-		user("detail.toggle", "Show or hide the detail pane"),
-		user("detail.scroll.down", "Scroll the detail pane down"),
-		user("detail.scroll.up", "Scroll the detail pane up"),
-		user("split.grow", "Widen the list next to the detail pane"),
-		user("split.shrink", "Narrow the list next to the detail pane"),
-		user("split.reset", "Reset the detail split"),
-		user("culprit.refresh", "Size the culprits again (async)"),
-		user("culprit.all.toggle", "List absent culprits too, or only present ones"),
-		user("culprit.clean", "Clean the marked culprits (else the focused one): shows the dry run, y applies"),
-		user("culprit.clean.all", "Clean every present rebuildable culprit: shows the dry run, y applies"),
-		user("culprit.trim.preview", "Dry run of the focused culprit's retention rule: list what trim would remove"),
-		user("culprit.trim", "Trim the focused culprit by its retention rule: shows the dry run, y applies"),
-		user("culprit.relocate", "Relocate the focused culprit (form, then the dry run; y applies)"),
-		user("theme.cycle", "Cycle the theme: dark, light, high contrast"),
-		user("density.cycle", "Cycle the density: balanced, compact, spacious"),
-		user("palette.open", "Open the command palette"),
-		user("help.open", "Show the active key bindings"),
-		user("app.close", "Quit"),
-
-		internal("culprit.clean.apply", "Clean after the confirm (names or all)"),
-		internal("culprit.trim.apply", "Trim after the confirm"),
-		internal("culprit.relocate.apply", "Relocate after the confirm"),
-		internal("scan.done", "Sizing finished"),
-		internal("trim.planned", "A trim dry run finished"),
-		internal("apply.done", "A change finished"),
-		internal("input.insert", "Type into the filter"),
-		internal("input.backspace", "Delete the last filter character"),
-		internal("input.accept", "Keep the filter and return to the list"),
-		internal("input.cancel", "Clear the filter and return to the list"),
-		internal("palette.insert", "Type into the palette query"),
-		internal("palette.backspace", "Delete the last query character"),
-		internal("palette.close", "Close the palette"),
-		internal(picker.CmdConfirm, "Run the highlighted command"),
-		internal(picker.CmdModeCycle, "Cycle the match mode"),
-		internal("help.close", "Close help"),
-		internal("confirm.yes", "Apply: run what the dry run shows"),
-		internal("confirm.no", "Cancel: change nothing"),
-		internal("preview.close", "Close the dry run"),
-		internal(form.CmdInsert, "Type into the field"),
-		internal(form.CmdBackspace, "Delete the last character"),
-		internal(form.CmdToggle, "Toggle a yes/no field"),
-		internal(form.CmdSubmit, "Submit the form"),
-		internal(form.CmdCancel, "Discard the form"),
-	}
-	return append(specs, input.ReadlineSpecs()...)
-}
 
 func b(mode, keys, cmd, hint string) core.Binding {
 	return core.Binding{Mode: mode, Keys: strings.Fields(keys), Command: cmd, Hint: hint}
@@ -792,7 +729,7 @@ func newEngine(u *UI) *core.Engine {
 
 	// --- sizing
 	h("culprit.refresh", func(s core.State, p *Page, c core.Command) (core.State, []core.Effect) {
-		return s, []core.Effect{u.scanEffect(p)}
+		return s, []core.Effect{u.scanEffect(p, true)}
 	})
 	h("culprit.all.toggle", func(s core.State, p *Page, c core.Command) (core.State, []core.Effect) {
 		p.All = !p.All
@@ -801,7 +738,7 @@ func newEngine(u *UI) *core.Engine {
 		} else {
 			p.info("listing present culprits only")
 		}
-		return s, []core.Effect{u.scanEffect(p)}
+		return s, []core.Effect{u.scanEffect(p, true)}
 	})
 	h("scan.done", func(s core.State, p *Page, c core.Command) (core.State, []core.Effect) {
 		p.Loading = false
@@ -861,12 +798,24 @@ func newEngine(u *UI) *core.Engine {
 		all, _ := c.Args["all"].(bool)
 		known := slices.Clone(p.Reports)
 		p.info("cleaning…")
+		args := append([]string{"clean"}, names...)
+		if all {
+			args = append(args, "--all")
+		}
 		return s, []core.Effect{core.AsyncEffect{Slot: "apply", Command: "apply.done", Run: func(ctx context.Context) (any, error) {
+			started := app.Now()
 			plan, err := app.planClear(ctx, names, all, known)
 			if err != nil {
+				u.logPage(ctx, started, args, names, "", "", err)
 				return nil, err
 			}
-			return clearManyNote(app.clearMany(ctx, plan)), nil
+			var cleared []string
+			for _, r := range plan.Clear {
+				cleared = append(cleared, r.Name)
+			}
+			res := app.clearMany(ctx, plan)
+			u.logPage(ctx, started, args, cleared, "", jsonText(res), nil)
+			return clearManyNote(res), nil
 		}}}
 	})
 
@@ -887,7 +836,11 @@ func newEngine(u *UI) *core.Engine {
 			p.info("planning the trim of " + cu.Name + "…")
 			env := app.Env
 			return s, []core.Effect{core.AsyncEffect{Slot: "trim", Command: "trim.planned", Run: func(ctx context.Context) (any, error) {
+				started := app.Now()
 				plan, err := PlanTrim(ctx, env, cu)
+				if !apply {
+					u.logPage(ctx, started, []string{"trim", cu.Name}, []string{cu.Name}, "", jsonText(plan), err)
+				}
 				return trimPlanned{Plan: plan, Apply: apply}, err
 			}}}
 		}
@@ -926,7 +879,9 @@ func newEngine(u *UI) *core.Engine {
 		env := app.Env
 		p.info("trimming " + cu.Name + "…")
 		return s, []core.Effect{core.AsyncEffect{Slot: "apply", Command: "apply.done", Run: func(ctx context.Context) (any, error) {
+			started := app.Now()
 			res, err := Trim(ctx, env, cu)
+			u.logPage(ctx, started, []string{"trim", cu.Name, "--apply"}, []string{cu.Name}, "", jsonText(res), err)
 			if err != nil {
 				return nil, err
 			}
@@ -969,8 +924,17 @@ func newEngine(u *UI) *core.Engine {
 		o.SameVolume, _ = c.Args["same_volume"].(bool)
 		env := app.Env
 		p.info("relocating " + cu.Name + "…")
+		args := []string{"relocate", cu.Name, "--to", o.To}
+		if o.Link {
+			args = append(args, "--link")
+		}
+		if o.SameVolume {
+			args = append(args, "--same-volume")
+		}
 		return s, []core.Effect{core.AsyncEffect{Slot: "apply", Command: "apply.done", Run: func(ctx context.Context) (any, error) {
+			started := app.Now()
 			res, err := Relocate(ctx, env, cu, o)
+			u.logPage(ctx, started, args, []string{cu.Name}, cmp.Or(res.Dir, o.To), jsonText(res), err)
 			if err != nil {
 				return nil, err
 			}
@@ -986,7 +950,7 @@ func newEngine(u *UI) *core.Engine {
 			p.note(msg)
 		}
 		p.Grid.ClearMarks()
-		return s, []core.Effect{u.scanEffect(p)}
+		return s, []core.Effect{u.scanEffect(p, false)}
 	})
 
 	// --- modals
@@ -1028,14 +992,24 @@ func newEngine(u *UI) *core.Engine {
 	return e
 }
 
-// scanEffect sizes every culprit off the loop.
-func (u *UI) scanEffect(p *Page) core.Effect {
+// scanEffect sizes every culprit off the loop; logged writes the sizing to
+// the run log as o-df scan (a person asked for it; the rescan after a
+// change is part of that change's run).
+func (u *UI) scanEffect(p *Page, logged bool) core.Effect {
 	p.Loading = true
 	app, all := u.App, p.All
 	return core.AsyncEffect{Slot: "scan", Command: "scan.done", Run: func(ctx context.Context) (any, error) {
+		started := app.Now()
 		res := app.scan(ctx, all)
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if logged {
+			args := []string{"scan", "--format", "table"}
+			if all {
+				args = append(args, "--all")
+			}
+			u.logPage(ctx, started, args, presentNames(res.Culprits), "", app.scanText(res)+"\n", nil)
 		}
 		return scanDone{Reports: res.Culprits, Disk: res.Disk}, nil
 	}}

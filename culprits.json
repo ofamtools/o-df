@@ -1,4 +1,5 @@
 {
+  "run_log": ["mtm"],
   "culprits": [
     {"name": "npm-cache", "title": "npm download and npx cache", "category": "js", "paths": ["~/.npm/_cacache", "~/.npm/_npx"], "rebuildable": true, "rebuild": "npm install / npx download again", "recommend": "delete"},
     {"name": "bun-cache", "title": "bun install cache", "category": "js", "paths": ["~/.bun/install/cache"], "rebuildable": true, "rebuild": "bun install downloads again", "recommend": "delete", "notes": "~/.bun/install/global holds installed global tools; it is not part of this row"},
