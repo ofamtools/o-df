@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.5.0
 
 - **Every o-df verb is a run in mtm's run log.** From the CLI, the TUI, `mtm o df` or an o-df action in mtm, each verb becomes one run record on mtm's Runs page with its full output, exit status, start and finish, the path it was about and the culprits it named (Subjects); when mtm started the command (`MTM_RUN_ID`), o-df adds to that run instead of writing a second one. The rerunnable argv drops confirm-bypass flags (`--yes`, `-y`, `--apply`), so a rerun of a destructive verb asks again (or cancels when there is no terminal); the output starts with `ran: <argv as typed>`. `df.culprit.trim` can run from mtm and asks first. Opt-out: `run_log: []` in the culprits file (default `["mtm"]`; nothing is logged when mtm is not installed).
 
