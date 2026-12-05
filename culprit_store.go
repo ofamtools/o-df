@@ -132,6 +132,22 @@ func commandSpecsWire() []oden.ExtCommand {
 		},
 		Meta: map[string]any{"argv": []string{"o-df", "clean"}, "destructive": true, "confirm": true},
 	}
+	trim := cmd("trim", "Remove what a row's retention rule (keep, days, group, min_keep) says; a dry run unless --apply", name, boolp("apply", "remove the files (asks first)"), boolp("yes", "do not ask"))
+	trim.Kinds = []string{CulpritKind}
+	trim.Tags = []string{"o-df", "editing", "destructive"}
+	trim.Exec = &oden.ExtCommandExec{
+		Argv:         []string{"{{binary}}", "trim", "{{name|title|id}}", "--apply", "--yes"},
+		Title:        "o-df trim {{name|title|id}} --apply",
+		RefreshKinds: []string{CulpritKind},
+	}
+	trim.Confirm = &oden.ExtCommandConfirm{
+		Title:   "Trim {{name|title|id}}",
+		Message: "Remove what {{name|title|id}}'s retention rule names via o-df trim --apply --yes? (o-df trim {{name|title|id}} lists it first)",
+		Label:   "Trim",
+		Tone:    "warning",
+	}
+	trim.Meta["destructive"] = true
+	trim.Meta["confirm"] = true
 	relocate := cmd("relocate", "Copy a culprit's paths to TO/<path under home>, verify, delete the source; asks first", name, oden.ExtField{Name: "to", Type: string(core.ParamPath), Description: "destination root (default relocate_to)"}, boolp("link", "leave a symlink"), boolp("yes", "do not ask"))
 	relocate.Meta["destructive"] = true
 	relocate.Meta["confirm"] = true
@@ -141,7 +157,7 @@ func commandSpecsWire() []oden.ExtCommand {
 		cmd("show", "One culprit's row and every path it expands to, sized (read-only)", name),
 		cmd("culprits", "Every culprit row of the merged culprits file, unsized (read-only)"),
 		clean,
-		cmd("trim", "Remove what a row's retention rule (keep, days, group, min_keep) says; a dry run unless --apply", name, boolp("apply", "remove the files (asks first)"), boolp("yes", "do not ask")),
+		trim,
 		relocate,
 	}
 }

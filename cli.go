@@ -131,7 +131,7 @@ func newOdenApp(args []string, env Env, stdin io.Reader, stdout, stderr io.Write
 			if err != nil {
 				return err
 			}
-			return fn(c, oc.Args)
+			return c.logged(args, func() error { return fn(c, oc.Args) })
 		}
 	}
 
@@ -353,6 +353,56 @@ func (c *cli) queryExt(ctx context.Context, kind string, args []string) (oden.Ex
 type cli struct {
 	a  *App
 	in *bufio.Reader
+
+	// What the verb being run named, for its run log entry (runlog.go):
+	// the culprits, the path, and whether it opened the page (which logs
+	// its own verbs).
+	subjects []string
+	path     string
+	page     bool
+}
+
+// subject notes culprits the verb named.
+func (c *cli) subject(names ...string) {
+	for _, n := range names {
+		if n != "" && !slices.Contains(c.subjects, n) {
+			c.subjects = append(c.subjects, n)
+		}
+	}
+}
+
+// presentNames are the names of the present culprits in reps.
+func presentNames(reps []Report) []string {
+	var names []string
+	for _, r := range reps {
+		if r.Present {
+			names = append(names, r.Name)
+		}
+	}
+	return names
+}
+
+// logged runs one verb with its output copied aside, then writes it to the
+// run log: o-df and args, the exit status, the output and what it named.
+func (c *cli) logged(args []string, run func() error) error {
+	out := &tailBuffer{max: RunLogMaxOutput}
+	stdout, stderr := c.a.Stdout, c.a.Stderr
+	c.a.Stdout, c.a.Stderr = io.MultiWriter(stdout, out), io.MultiWriter(stderr, out)
+	c.subjects, c.path, c.page = nil, "", false
+	started := c.a.Now()
+	err := run()
+	c.a.Stdout, c.a.Stderr = stdout, stderr
+	if c.page {
+		return err
+	}
+	text, truncated := out.text()
+	cwd, _ := os.Getwd()
+	e := RunEntry{Args: append([]string{"o-df"}, args...), Cwd: cwd, Path: c.path, Subjects: c.subjects,
+		Output: text, Truncated: truncated, Err: err, Started: started, Finished: c.a.Now()}
+	if lerr := c.a.logRun(context.Background(), e); lerr != nil {
+		fmt.Fprintln(stderr, "o-df:", lerr)
+	}
+	return err
 }
 
 // --- arguments -------------------------------------------------------------------------
@@ -501,6 +551,7 @@ func (c *cli) scan(args []string, page bool) error {
 		ProbeTimeout = t
 	}
 	if page && c.a.Env.TTY && !p.has["json"] && p.str("format", "") == "" && interactiveTerminal() {
+		c.page = true
 		return runTUI(c.a, c.uiConfig(p.has["all"]))
 	}
 	table, err := c.asTable(p)
@@ -508,6 +559,7 @@ func (c *cli) scan(args []string, page bool) error {
 		return err
 	}
 	res := c.a.scan(context.Background(), p.has["all"])
+	c.subject(presentNames(res.Culprits)...)
 	return c.out(res, table, func() string { return c.a.scanText(res) })
 }
 
@@ -540,6 +592,9 @@ func (c *cli) top(args []string) error {
 	res, err := c.a.top(context.Background(), o)
 	if err != nil {
 		return err
+	}
+	if abs, aerr := filepath.Abs(res.Root); aerr == nil && res.Root != "" {
+		c.path = abs
 	}
 	return c.out(res, table, func() string { return c.a.topText(res, o.Timeout) })
 }
@@ -579,6 +634,7 @@ func (c *cli) list(args []string) error {
 		return err
 	}
 	res := c.a.scan(context.Background(), p.has["all"])
+	c.subject(presentNames(res.Culprits)...)
 	type row struct {
 		Noun  string   `json:"noun"`
 		ID    string   `json:"id"`
@@ -631,6 +687,7 @@ func (c *cli) show(args []string) error {
 	if err != nil {
 		return err
 	}
+	c.subject(cu.Name)
 	table, err := c.asTable(p)
 	if err != nil {
 		return err
@@ -652,6 +709,7 @@ func (c *cli) size(args []string) error {
 	if err != nil {
 		return err
 	}
+	c.subject(cu.Name)
 	return writeJSON(c.a.Stdout, sizeOf(Probe(context.Background(), c.a.Env, cu)))
 }
 
@@ -669,6 +727,7 @@ func (c *cli) get(args []string) error {
 	if err != nil {
 		return err
 	}
+	c.subject(cu.Name)
 	switch prop := p.str("prop", ""); prop {
 	case "":
 		return writeJSON(c.a.Stdout, cu)
@@ -705,6 +764,9 @@ func (c *cli) clean(args []string, all bool) error {
 		case len(plan.Clear) == 0:
 			return errors.New("nothing to clear: no rebuildable culprit is present")
 		}
+		for _, r := range plan.Clear {
+			c.subject(r.Name)
+		}
 		if err := c.confirm(plan.Prompt(), p.has["yes"]); err != nil {
 			return err
 		}
@@ -717,6 +779,7 @@ func (c *cli) clean(args []string, all bool) error {
 	if err != nil {
 		return err
 	}
+	c.subject(cu.Name)
 	if err := c.confirm(clearConfirmPrompt(names[0], cu), p.has["yes"]); err != nil {
 		return err
 	}
@@ -774,6 +837,7 @@ func (c *cli) trim(args []string, legacy bool) error {
 	if err != nil {
 		return err
 	}
+	c.subject(cu.Name)
 	dry := !p.has["apply"]
 	if legacy {
 		dry = p.has["dry-run"]
@@ -818,6 +882,8 @@ func (c *cli) relocate(args []string) error {
 	if err != nil {
 		return err
 	}
+	c.subject(cu.Name)
+	c.path = o.To
 	if err := c.confirm(namedPrompt(relocateConfirm, name, cu), p.has["yes"]); err != nil {
 		return err
 	}
@@ -825,6 +891,7 @@ func (c *cli) relocate(args []string) error {
 	if err != nil {
 		return err
 	}
+	c.path = res.Dir
 	return writeJSON(c.a.Stdout, res)
 }
 
@@ -836,6 +903,7 @@ func (c *cli) tui(args []string) error {
 		return err
 	}
 	cfg := c.uiConfig(p.has["all"])
+	c.page = true
 	if p.has["smoke"] {
 		w, err := p.int("width", 120)
 		if err != nil {

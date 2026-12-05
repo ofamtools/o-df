@@ -171,6 +171,21 @@ true}`, `list.apply {verb: relocate}`), so a `bindings.json` row can add a
 key for another destination (`list.apply {verb: relocate, args: {to:
 "/Volumes/Backup/relocated"}}`) or unbind `D` without code.
 
+## The run log
+
+Every o-df verb, from the command line (`o-df …`, `mtm o df …`) or the TUI,
+is written as one run to mtm's run log: its command, exit status, full
+output (the last 64 KiB), times, the path it is about (`top`'s root,
+`relocate`'s destination) and a `subject` relation to each culprit it named.
+Open mtm's Runs page to list, filter and open them; on a run, `r` runs it
+again, `y` on the output copies it, `o` opens its path, archive files it
+away, and the Subjects section opens each culprit it named, where `X` cleans
+it and the `df.culprit.trim` action trims it (both confirm first). A run mtm started itself (an o-df action
+in mtm) already has a record (`$MTM_RUN_ID`): o-df only adds its subjects
+and path to it. A change confirmed in the TUI is logged without `--yes`, so
+running it again asks again. Set `"run_log": []` in your culprits file to
+turn the log off; with mtm not installed nothing is logged.
+
 ## Configuring culprits
 
 The defaults are in [culprits.json](culprits.json), embedded in the binary.
@@ -206,6 +221,7 @@ lets the walk reach other volumes. The defaults set none of them:
 | `relocate_to` | none | where `relocate` (and the TUI's `m`) copies to when `--to` is not given; with neither, relocate fails before asking |
 | `project_roots` | none | the directories that hold your projects; a culprit path holding `{project_root}` (the default `turbo-cache` row, your own `node_modules` or `target` rows) expands once per root, and finds nothing while the list is empty |
 | `external` | false | allow paths on other volumes for every row and `top` |
+| `run_log` | `["mtm"]` | the program each run is logged to (see [The run log](#the-run-log)); `[]` turns the log off |
 
 A culprit row's fields:
 
