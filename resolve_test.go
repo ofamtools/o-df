@@ -103,7 +103,7 @@ func TestResolveUniquePrefixAndAlias(t *testing.T) {
 
 func TestResolveAmbiguousNeverActs(t *testing.T) {
 	env := goFixture(t)
-	const want = `"go" is ambiguous: go-build-cache, go-mod-cache`
+	const want = `"go" is ambiguous: go-build-cache, go-mod-cache, go-tmp, godot-export-templates, google-updater-cache`
 	for _, args := range [][]string{
 		{"culprit", "get", "go", "--prop", "size"},
 		{"culprit", "clear", "go", "--yes"},
@@ -227,7 +227,7 @@ func TestNameChoicesForPalette(t *testing.T) {
 		return out
 	}
 	for word, want := range map[string][]string{
-		"go":        {"go-build-cache", "go-mod-cache"},
+		"go":        {"go-build-cache", "go-mod-cache", "go-tmp", "godot-export-templates", "google-updater-cache"},
 		"go-b":      {"go-build-cache"},
 		"brew":      {"homebrew-cache"},
 		"npm-cache": {"npm-cache"},
